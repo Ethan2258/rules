@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "tools": {
-    "sing_box": "sing-box version 1.14.6"
+    "sing_box": "sing-box version 1.14.7"
   },
   "srs_version": 5,
   "rule_sets": {
