@@ -33,6 +33,20 @@
         }
       }
     },
+    "Speedtest": {
+      "kind": "domain",
+      "rules": 3819,
+      "files": {
+        "Speedtest.yaml": {
+          "size": 110371,
+          "sha256": "b21fc8fcf9818f75ea55982ac98ddf42e9ff864a6317c150ac368e595f13636f"
+        },
+        "Speedtest.srs": {
+          "size": 39009,
+          "sha256": "48c93b3323b627f61edd2d27aa9a14492cea3840b8f68dcacfca9fccfb244754"
+        }
+      }
+    },
     "TelegramSG": {
       "kind": "ipcidr",
       "rules": 3,

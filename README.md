@@ -11,6 +11,7 @@
 | --- | --- | --- | --- | --- |
 | NodeSeek | NodeSeek 相关域名 | 域名 | [SRS](https://raw.githubusercontent.com/Ethan2258/rules/main/Nodeseek.srs) | [YAML](https://raw.githubusercontent.com/Ethan2258/rules/main/Nodeseek.yaml) |
 | WebRTC | WebRTC STUN/TURN 服务器域名 | 域名 | [SRS](https://raw.githubusercontent.com/Ethan2258/rules/main/Webrtc_domain.srs) | [YAML](https://raw.githubusercontent.com/Ethan2258/rules/main/Webrtc_domain.yaml) |
+| Speedtest | 测速网站与全球测速节点（含 GFiber，不含 IP/泄漏检测） | 域名 | [SRS](https://raw.githubusercontent.com/Ethan2258/rules/main/Speedtest.srs) | [YAML](https://raw.githubusercontent.com/Ethan2258/rules/main/Speedtest.yaml) |
 | Telegram SG | Telegram 新加坡网段 | IP | [SRS](https://raw.githubusercontent.com/Ethan2258/rules/main/TelegramSG.srs) | [YAML](https://raw.githubusercontent.com/Ethan2258/rules/main/TelegramSG.yaml) |
 | Telegram NL | Telegram 荷兰网段 | IP | [SRS](https://raw.githubusercontent.com/Ethan2258/rules/main/TelegramNL.srs) | [YAML](https://raw.githubusercontent.com/Ethan2258/rules/main/TelegramNL.yaml) |
 
@@ -74,13 +75,13 @@ rules:
 
 - 每小时自动检查上游，也可[手动运行](https://github.com/Ethan2258/rules/actions/workflows/update-rules.yml)；内容有变化时才会提交。
 - GitHub 繁忙时会推迟甚至跳过定时任务，实际间隔可能长达几个小时；上游变动不频繁，客户端按 3 小时拉取即可。
-- 来源：NodeSeek 跟随 MetaCubeX，WebRTC 来自 MeALiYeYe，Telegram SG/NL 来自 Kelee 并对照 Telegram 官方 CIDR 核验。
+- 来源：NodeSeek 跟随 MetaCubeX，WebRTC 来自 MeALiYeYe，Speedtest 合并 Sukka `ruleset.skk.moe` 与 MetaCubeX `category-speedtest` 并补充 Google Fiber 域名（自动剔除 IP/DNS/IPv6/泄漏检测与水印条目，并做专用子域折叠及前后缀树精简），Telegram SG/NL 来自 Kelee 并对照 Telegram 官方 CIDR 核验。
 - 规则会先规范化、去重；遇到非法记录、规则数过少、网段越界或冲突时中止更新，保留上一版。
 - SRS 由最新稳定版 sing-box 编译，文件头标为该版本支持的最新格式（写在产物清单的 `srs_version`），再反向解码核对；[验证工作流](https://github.com/Ethan2258/rules/actions/workflows/validate.yml)检查 YAML、SRS、产物清单和 README 链接。
 
 ## 许可
 
-脚本和工作流以 [GPL-3.0](LICENSE) 发布。规则数据来自上游，版权归原作者：[MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)（GPL-3.0）、[MeALiYeYe/ProxyConfigFiles](https://github.com/MeALiYeYe/ProxyConfigFiles)、[Kelee](https://kelee.one) 及其镜像，Telegram 网段核验使用 [Telegram 官方 CIDR](https://core.telegram.org/resources/cidr.txt)。
+脚本和工作流以 [GPL-3.0](LICENSE) 发布。规则数据来自上游，版权归原作者：[MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)（GPL-3.0）、[SukkaW/Surge](https://github.com/SukkaW/Surge) / `ruleset.skk.moe`、[MeALiYeYe/ProxyConfigFiles](https://github.com/MeALiYeYe/ProxyConfigFiles)、[Kelee](https://kelee.one) 及其镜像，Telegram 网段核验使用 [Telegram 官方 CIDR](https://core.telegram.org/resources/cidr.txt)。
 
 ## 图标
 

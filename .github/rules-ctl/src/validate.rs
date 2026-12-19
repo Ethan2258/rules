@@ -39,6 +39,12 @@ const EXPECTED_SETS: &[ExpectedSet] = &[
         srs_file: "Webrtc_domain.srs",
     },
     ExpectedSet {
+        name: "Speedtest",
+        kind: "domain",
+        yaml_file: "Speedtest.yaml",
+        srs_file: "Speedtest.srs",
+    },
+    ExpectedSet {
         name: "TelegramSG",
         kind: "ipcidr",
         yaml_file: "TelegramSG.yaml",

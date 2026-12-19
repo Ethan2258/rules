@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 ZHENG YI HENG
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::OnceLock;
 
@@ -184,6 +184,14 @@ pub fn parse_lsr_records(data: &[u8], kind: RuleKind) -> Result<Vec<Record>, Str
 }
 
 pub fn singbox_source_records(data: &[u8], source_name: &str) -> Result<Vec<Record>, String> {
+    singbox_source_records_allowing(data, source_name, &[])
+}
+
+pub fn singbox_source_records_allowing(
+    data: &[u8],
+    source_name: &str,
+    ignored_fields: &[&str],
+) -> Result<Vec<Record>, String> {
     let text = strip_bom(data).map_err(|e| format!("{source_name}: invalid rule-set JSON: {e}"))?;
     let source: Value = serde_json::from_str(text)
         .map_err(|e| format!("{source_name}: invalid rule-set JSON: {e}"))?;
@@ -201,7 +209,11 @@ pub fn singbox_source_records(data: &[u8], source_name: &str) -> Result<Vec<Reco
         let Some(map) = rule.as_object() else {
             return Err(format!("{source_name}: unsupported rule {rule}"));
         };
-        if map.is_empty() || map.keys().any(|k| k != "domain" && k != "domain_suffix") {
+        if map.is_empty()
+            || map
+                .keys()
+                .any(|k| k != "domain" && k != "domain_suffix" && !ignored_fields.contains(&k.as_str()))
+        {
             return Err(format!("{source_name}: unsupported rule {rule}"));
         }
         for (field, rule_type) in [
@@ -234,7 +246,169 @@ pub fn singbox_source_records(data: &[u8], source_name: &str) -> Result<Vec<Reco
         }
     }
 
+    if records.is_empty() {
+        return Err(format!("{source_name}: rule-set contains no domain rules"));
+    }
     Ok(records)
+}
+
+const SPEEDTEST_EXCLUDED_SUFFIXES: &[&str] = &[
+    "skk.moe",
+    "ipv6speedtest.eu",
+    "pingtest.net",
+    "ping-test.net",
+    "cellmaps.com",
+    "ekahau.cloud",
+    "ekahau.com",
+    "dns.ink",
+];
+
+const SPEEDTEST_EXCLUDED_DOMAINS: &[&str] = &[
+    "172673828273027382738738.de",
+    "dns.yesindiacommunications.in",
+    "open.cachefly.net",
+    "wifiman-stability-test.ubncloud.com",
+];
+
+const SPEEDTEST_DEDICATED_LABELS: &[&str] = &[
+    "speedtest",
+    "ookla",
+    "ooklaserver",
+    "openspeedtest",
+    "librespeed",
+];
+
+const SPEEDTEST_TWO_PART_TLDS: &[&str] = &[
+    "ac.cn", "ac.id", "ac.in", "ac.jp", "ac.kr", "ac.nz", "ac.th", "ac.uk", "ac.za", "ad.jp",
+    "co.ao", "co.cr", "co.id", "co.il", "co.in", "co.jp", "co.ke", "co.kr", "co.mz", "co.nz",
+    "co.th", "co.tz", "co.ug", "co.uk", "co.uz", "co.ve", "co.za", "co.zm", "co.zw", "com.ac",
+    "com.ar", "com.au", "com.bd", "com.bh", "com.bo", "com.br", "com.cn", "com.co", "com.cy",
+    "com.do", "com.ec", "com.eg", "com.es", "com.et", "com.gh", "com.gt", "com.hk", "com.hn",
+    "com.hr", "com.jm", "com.jo", "com.kh", "com.kw", "com.lb", "com.ly", "com.mm", "com.mt",
+    "com.mx", "com.my", "com.ng", "com.ni", "com.np", "com.om", "com.pa", "com.pe", "com.ph",
+    "com.pk", "com.pl", "com.pr", "com.py", "com.qa", "com.sa", "com.sb", "com.sg", "com.sv",
+    "com.tr", "com.tw", "com.ua", "com.uy", "com.ve", "com.vn", "ed.jp", "edu.au", "edu.br",
+    "edu.cn", "edu.co", "edu.hk", "edu.in", "edu.my", "edu.pk", "edu.sg", "edu.tr", "edu.tw",
+    "edu.vn", "eng.br", "esp.br", "eti.br", "go.jp", "gob.es", "gov.au", "gov.br", "gov.cn",
+    "gov.in", "gov.tw", "gov.uk", "gr.jp", "idv.tw", "ind.br", "inf.br", "lg.jp", "med.br",
+    "ne.jp", "net.au", "net.br", "net.cn", "net.co", "net.id", "net.il", "net.in", "net.lb",
+    "net.my", "net.nz", "net.pk", "net.pl", "net.sa", "net.sg", "net.th", "net.tr", "net.tw",
+    "net.ua", "net.za", "or.jp", "org.au", "org.br", "org.cn", "org.hk", "org.il", "org.in",
+    "org.nz", "org.tw", "org.uk", "org.za", "psi.br", "srv.br", "tur.br",
+];
+
+fn speedtest_excluded_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?:ipv[46]|dnsleak|ipleak|browserleak|webrtc|whatismyip|checkip|ipcheck|ipinfo|ipapi|ip-api|ipify|whois|whoer|scamalytics|pingtest|ping0|(?:^|[.-])(?:ip6|ipv6|test6|speed6|speedtest6\d*)(?:[.-]|$))",
+        )
+        .unwrap()
+    })
+}
+
+fn has_ancestor_in_slice(host: &str, pool: &[&str]) -> bool {
+    if pool.contains(&host) {
+        return true;
+    }
+    host.char_indices()
+        .filter(|&(_, ch)| ch == '.')
+        .any(|(idx, _)| pool.contains(&&host[idx + 1..]))
+}
+
+fn has_ancestor_in_set(host: &str, pool: &HashSet<String>, proper: bool) -> bool {
+    if !proper && pool.contains(host) {
+        return true;
+    }
+    host.char_indices()
+        .filter(|&(_, ch)| ch == '.')
+        .any(|(idx, _)| pool.contains(&host[idx + 1..]))
+}
+
+pub fn optimize_speedtest_records(
+    records: &[Record],
+    minimum: usize,
+) -> Result<Vec<Record>, String> {
+    let mut suffixes: HashSet<String> = HashSet::new();
+    let mut domains: HashSet<String> = HashSet::new();
+
+    for (rule_type, raw_value) in records {
+        let clean = raw_value.trim().trim_matches('.').to_ascii_lowercase();
+        if !domain_entry_regex().is_match(&clean) {
+            return Err(format!("Speedtest: invalid domain value '{raw_value}'"));
+        }
+        if SPEEDTEST_EXCLUDED_DOMAINS.contains(&clean.as_str())
+            || has_ancestor_in_slice(&clean, SPEEDTEST_EXCLUDED_SUFFIXES)
+            || speedtest_excluded_regex().is_match(&clean)
+        {
+            continue;
+        }
+        match rule_type {
+            RuleType::DomainSuffix => {
+                suffixes.insert(clean);
+            }
+            RuleType::Domain => {
+                domains.insert(clean);
+            }
+            other => {
+                return Err(format!("Speedtest: unsupported rule type {other:?}"));
+            }
+        }
+    }
+
+    // 多个精确节点共享专用测速子域时折叠为单条后缀规则，不向运营商主域折叠。
+    let mut parent_counts: HashMap<String, usize> = HashMap::new();
+    for host in &domains {
+        let Some(dot) = host.find('.') else {
+            continue;
+        };
+        let parent = &host[dot + 1..];
+        let parts: Vec<&str> = parent.split('.').collect();
+        if parts.len() < 3 {
+            continue;
+        }
+        let tld2 = format!("{}.{}", parts[parts.len() - 2], parts[parts.len() - 1]);
+        let min_labels = if SPEEDTEST_TWO_PART_TLDS.contains(&tld2.as_str()) {
+            4
+        } else {
+            3
+        };
+        if parts.len() >= min_labels && SPEEDTEST_DEDICATED_LABELS.contains(&parts[0]) {
+            *parent_counts.entry(parent.to_string()).or_insert(0) += 1;
+        }
+    }
+    for (parent, count) in parent_counts {
+        if count >= 2 {
+            suffixes.insert(parent);
+        }
+    }
+
+    let min_suffixes: BTreeSet<String> = suffixes
+        .iter()
+        .filter(|s| !has_ancestor_in_set(s, &suffixes, true))
+        .cloned()
+        .collect();
+    let min_suffix_set: HashSet<String> = min_suffixes.iter().cloned().collect();
+    let min_domains: BTreeSet<String> = domains
+        .into_iter()
+        .filter(|d| !has_ancestor_in_set(d, &min_suffix_set, false))
+        .collect();
+
+    let mut optimized: Vec<Record> = Vec::with_capacity(min_suffixes.len() + min_domains.len());
+    for suffix in min_suffixes {
+        optimized.push((RuleType::DomainSuffix, suffix));
+    }
+    for host in min_domains {
+        optimized.push((RuleType::Domain, host));
+    }
+
+    if optimized.len() < minimum {
+        return Err(format!(
+            "Speedtest: expected at least {minimum} optimized rules, got {}",
+            optimized.len()
+        ));
+    }
+    Ok(optimized)
 }
 
 pub fn parse_telegram_official_cidrs(data: &[u8]) -> Result<Vec<IpNet>, String> {
@@ -421,5 +595,57 @@ mod tests {
 
         let disjoint_nl: Vec<IpNet> = vec!["149.154.160.0/20".parse().unwrap()];
         assert!(check_no_overlap(&sg_nets, &disjoint_nl).is_ok());
+    }
+
+    #[test]
+    fn singbox_source_allowing_ignores_domain_regex() {
+        let raw = br#"{"rules":[{"domain":["a.example.com"],"domain_suffix":["speedtest.net"],"domain_regex":["^foo$"]}]}"#;
+        assert!(singbox_source_records(raw, "Speedtest").is_err());
+        let records = singbox_source_records_allowing(raw, "Speedtest", &["domain_regex"]).unwrap();
+        assert_eq!(
+            records,
+            vec![
+                (RuleType::Domain, "a.example.com".to_string()),
+                (RuleType::DomainSuffix, "speedtest.net".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn optimize_speedtest_deduplicates_folds_and_filters() {
+        let input = vec![
+            (RuleType::DomainSuffix, "gfiber.com".to_string()),
+            (RuleType::Domain, "www.gfiber.com".to_string()),
+            (RuleType::DomainSuffix, "googlefiber.net".to_string()),
+            (RuleType::DomainSuffix, "speed.googlefiber.net".to_string()),
+            (RuleType::DomainSuffix, "librespeed.org".to_string()),
+            (RuleType::DomainSuffix, "backend.librespeed.org".to_string()),
+            (RuleType::Domain, "st01.speedtest.techminds.ca".to_string()),
+            (RuleType::Domain, "st02.speedtest.techminds.ca".to_string()),
+            (RuleType::Domain, "st01.rogers.com".to_string()),
+            (RuleType::Domain, "st02.rogers.com".to_string()),
+            (RuleType::Domain, "speed.coe.ad.jp".to_string()),
+            (RuleType::DomainSuffix, "wifiman.ubncloud.com".to_string()),
+            (RuleType::Domain, "wifiman-stability-test.ubncloud.com".to_string()),
+            (RuleType::Domain, "this_ruleset_is_made_by_sukkaw.ruleset.skk.moe".to_string()),
+            (RuleType::DomainSuffix, "ipinfo.io".to_string()),
+            (RuleType::DomainSuffix, "test-ipv6.com".to_string()),
+            (RuleType::Domain, "speedtest6.digimobil.es".to_string()),
+            (RuleType::DomainSuffix, "pingtest.net".to_string()),
+        ];
+        let out = optimize_speedtest_records(&input, 1).unwrap();
+        assert_eq!(
+            out,
+            vec![
+                (RuleType::DomainSuffix, "gfiber.com".to_string()),
+                (RuleType::DomainSuffix, "googlefiber.net".to_string()),
+                (RuleType::DomainSuffix, "librespeed.org".to_string()),
+                (RuleType::DomainSuffix, "speedtest.techminds.ca".to_string()),
+                (RuleType::DomainSuffix, "wifiman.ubncloud.com".to_string()),
+                (RuleType::Domain, "speed.coe.ad.jp".to_string()),
+                (RuleType::Domain, "st01.rogers.com".to_string()),
+                (RuleType::Domain, "st02.rogers.com".to_string()),
+            ]
+        );
     }
 }

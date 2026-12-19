@@ -13,8 +13,9 @@ use sha2::{Digest, Sha256};
 
 use crate::fetch::{download_first, download_records};
 use crate::parse::{
-    check_no_overlap, parse_lsr_records, parse_telegram_official_cidrs, records_to_egern_yaml,
-    singbox_source_records, validate_telegram_records, Record, RuleKind,
+    check_no_overlap, optimize_speedtest_records, parse_lsr_records,
+    parse_telegram_official_cidrs, records_to_egern_yaml, singbox_source_records,
+    singbox_source_records_allowing, validate_telegram_records, Record, RuleKind, RuleType,
 };
 use crate::singbox::{
     compile_srs, current_srs_source_version, decompile_srs, download_singbox_binary,
@@ -29,6 +30,22 @@ const NODESEEK_SOURCES: &[&str] = &[
 const WEBRTC_SOURCES: &[&str] = &[
     "https://raw.githubusercontent.com/MeALiYeYe/ProxyConfigFiles/main/Surge/rule/WebRTC/WebRTC.list",
     "https://cdn.jsdelivr.net/gh/MeALiYeYe/ProxyConfigFiles@main/Surge/rule/WebRTC/WebRTC.list",
+];
+
+const SPEEDTEST_SUKKA_SOURCES: &[&str] = &[
+    "https://ruleset.skk.moe/sing-box/domainset/speedtest.json",
+];
+
+const SPEEDTEST_METACUBEX_SOURCES: &[&str] = &[
+    "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-speedtest.json",
+    "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geosite/category-speedtest.json",
+];
+
+const SPEEDTEST_SUPPLEMENT: &[(RuleType, &str)] = &[
+    (RuleType::DomainSuffix, "gfiber.com"),
+    (RuleType::DomainSuffix, "googlefiber.net"),
+    (RuleType::DomainSuffix, "fiber.google.com"),
+    (RuleType::Domain, "aim.cloudflare.com"),
 ];
 
 const TELEGRAM_OFFICIAL_CIDR_SOURCES: &[&str] = &["https://core.telegram.org/resources/cidr.txt"];
@@ -47,6 +64,7 @@ const TELEGRAM_NL_SOURCES: &[&str] = &[
 
 const MIN_NODESEEK_RULES: usize = 3;
 const MIN_WEBRTC_RULES: usize = 20;
+const MIN_SPEEDTEST_RULES: usize = 2000;
 
 struct ArtifactSpec {
     name: &'static str,
@@ -67,6 +85,12 @@ const ARTIFACT_SPECS: &[ArtifactSpec] = &[
         kind: RuleKind::Domain,
         yaml_file: "Webrtc_domain.yaml",
         srs_file: "Webrtc_domain.srs",
+    },
+    ArtifactSpec {
+        name: "Speedtest",
+        kind: RuleKind::Domain,
+        yaml_file: "Speedtest.yaml",
+        srs_file: "Speedtest.srs",
     },
     ArtifactSpec {
         name: "TelegramSG",
@@ -271,6 +295,69 @@ fn build_webrtc(
     }
 }
 
+fn build_speedtest(
+    root: &Path,
+    singbox: &Path,
+    workspace: &Path,
+    source_version: u8,
+) -> Result<(usize, Vec<PathBuf>), String> {
+    let fetched = (|| -> Result<(Vec<Record>, String, String), String> {
+        let (sukka_records, sukka_url) = download_records(
+            SPEEDTEST_SUKKA_SOURCES,
+            |data| singbox_source_records(data, "Sukka Speedtest"),
+            1000,
+        )?;
+        let (metacubex_records, metacubex_url) = download_records(
+            SPEEDTEST_METACUBEX_SOURCES,
+            |data| singbox_source_records_allowing(data, "MetaCubeX Speedtest", &["domain_regex"]),
+            200,
+        )?;
+        let mut combined =
+            Vec::with_capacity(sukka_records.len() + metacubex_records.len() + SPEEDTEST_SUPPLEMENT.len());
+        combined.extend(sukka_records);
+        combined.extend(metacubex_records);
+        combined.extend(
+            SPEEDTEST_SUPPLEMENT
+                .iter()
+                .map(|&(rt, val)| (rt, val.to_string())),
+        );
+        let optimized = optimize_speedtest_records(&combined, MIN_SPEEDTEST_RULES)?;
+        Ok((optimized, sukka_url, metacubex_url))
+    })();
+
+    match fetched {
+        Ok((records, sukka_url, metacubex_url)) => {
+            let srs = build_srs(
+                singbox,
+                &records,
+                RuleKind::Domain,
+                "Speedtest.srs",
+                workspace,
+                source_version,
+            )?;
+            let yaml = build_egern(&records, RuleKind::Domain, "Speedtest.yaml", workspace)?;
+            let suffix_count = records
+                .iter()
+                .filter(|(rt, _)| *rt == RuleType::DomainSuffix)
+                .count();
+            let domain_count = records.len() - suffix_count;
+            println!(
+                "Speedtest: {} rules ({suffix_count} suffixes, {domain_count} domains) from {sukka_url} + {metacubex_url}",
+                records.len()
+            );
+            Ok((records.len(), vec![yaml, srs]))
+        }
+        Err(err) => preserve_existing_srs(
+            root,
+            singbox,
+            "Speedtest.srs",
+            workspace,
+            source_version,
+            &err,
+        ),
+    }
+}
+
 fn build_telegram(
     singbox: &Path,
     workspace: &Path,
@@ -402,6 +489,10 @@ pub fn run_update(root: &Path) -> Result<(), String> {
     let (w_count, w_files) = build_webrtc(root, &singbox, workspace, source_version)?;
     counts.insert("WebRTC", w_count);
     artifacts.extend(w_files);
+
+    let (st_count, st_files) = build_speedtest(root, &singbox, workspace, source_version)?;
+    counts.insert("Speedtest", st_count);
+    artifacts.extend(st_files);
 
     let tg_results = build_telegram(&singbox, workspace, source_version)?;
     for (name, (c, files)) in tg_results {
