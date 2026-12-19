@@ -10,7 +10,7 @@ on:
     branches:
       - main
     paths:
-      - ".github/scripts/**"
+      - ".github/rules-ctl/**"
       - ".github/workflows/update-rules.yml"
 
 permissions:
@@ -30,22 +30,24 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
         with:
-          python-version: "3.14"
-          cache: pip
-          cache-dependency-path: .github/requirements.txt
+          workspaces: .github/rules-ctl
+
+      - name: Build rules-ctl
+        run: cargo build --release --manifest-path .github/rules-ctl/Cargo.toml --locked
 
       - name: Generate rule sets
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python .github/scripts/update_rules.py
+        run: ./.github/rules-ctl/target/release/rules-ctl update
 
       - name: Validate generated files
-        run: |
-          python -m pip install --disable-pip-version-check --requirement .github/requirements.txt
-          python .github/scripts/validate_repository.py
+        run: ./.github/rules-ctl/target/release/rules-ctl validate
 
       - name: Show generated changes
         if: github.event_name == 'pull_request'

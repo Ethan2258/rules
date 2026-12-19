@@ -11,8 +11,8 @@ updates:
         patterns:
           - "*"
 
-  - package-ecosystem: pip
-    directory: /.github
+  - package-ecosystem: cargo
+    directory: /.github/rules-ctl
     schedule:
       interval: monthly
     commit-message:
