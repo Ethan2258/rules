@@ -20,4 +20,4 @@ tar = "0.4"
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 url = "2.5"
 yaml-rust2 = "0.9"
-zip = { version = "2.2", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
