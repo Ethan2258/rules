@@ -35,15 +35,15 @@
     },
     "Speedtest": {
       "kind": "domain",
-      "rules": 3862,
+      "rules": 3863,
       "files": {
         "Speedtest.yaml": {
-          "size": 111663,
-          "sha256": "b6c480a40cfce14d099580c87a66e870f1112c5a1c00a48e645e3a653613a5af"
+          "size": 111690,
+          "sha256": "09b8879f46d42f10fb3b484a5f8b006e1b8013f9189287de4735485864f22ef7"
         },
         "Speedtest.srs": {
-          "size": 39362,
-          "sha256": "be06b6cfb42db1012ef76fa36acd15d27186243e290458e0e2c224158c5c7065"
+          "size": 39367,
+          "sha256": "eb6275933f4f201c41ef5a6579f62e8ed2149d13e71cdac121fd1e2d14867fde"
         }
       }
     },
